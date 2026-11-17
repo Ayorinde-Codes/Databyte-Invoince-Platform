@@ -366,6 +366,8 @@ export const ERPConfigPage = () => {
       api_credentials: {
         username: '',
         password: '',
+        api_key: '',
+        api_secret: '',
       },
       permissions: {
         can_read_invoices: true,
@@ -640,6 +642,43 @@ export const ERPConfigPage = () => {
         };
       }
 
+      if (erpSetting.erp_type === 'mtos') {
+        if (
+          !settingValue.api_credentials ||
+          typeof settingValue.api_credentials !== 'object' ||
+          Array.isArray(settingValue.api_credentials)
+        ) {
+          settingValue.api_credentials = {
+            api_key: '',
+            api_secret: '',
+          };
+        } else {
+          const apiCreds = settingValue.api_credentials as Record<
+            string,
+            unknown
+          >;
+          if (apiCreds.api_key === undefined) apiCreds.api_key = '';
+          if (apiCreds.api_secret === undefined) apiCreds.api_secret = '';
+        }
+        if (
+          !settingValue.server_details ||
+          typeof settingValue.server_details !== 'object' ||
+          Array.isArray(settingValue.server_details)
+        ) {
+          settingValue.server_details = {
+            host: '',
+            protocol: 'https',
+            ssl_verify: false,
+          };
+        } else {
+          const details = settingValue.server_details as Record<
+            string,
+            unknown
+          >;
+          if (!details.protocol) details.protocol = 'https';
+        }
+      }
+
       if (
         (erpSetting.erp_type === 'sage_300' ||
           erpSetting.erp_type === 'sage_x3') &&
@@ -843,12 +882,30 @@ export const ERPConfigPage = () => {
     connectionType?: 'api' | 'database'
   ) => {
     const erpType = erpCreateForm.erp_type;
+    const hasMtosCredentials =
+      !!erpCreateForm.setting_value.api_credentials?.api_key &&
+      !!erpCreateForm.setting_value.api_credentials?.api_secret;
     const hasApiCredentials =
-      erpCreateForm.setting_value.api_credentials?.username &&
-      erpCreateForm.setting_value.api_credentials?.password;
+      erpType === 'mtos'
+        ? hasMtosCredentials
+        : !!(
+            erpCreateForm.setting_value.api_credentials?.username &&
+            erpCreateForm.setting_value.api_credentials?.password
+          );
     const hasDbCredentials =
       erpCreateForm.setting_value.credentials?.username &&
       erpCreateForm.setting_value.credentials?.password;
+
+    if (erpType === 'mtos') {
+      if (!erpCreateForm.setting_value.server_details.host?.trim()) {
+        toast.error('Host is required for mTOS');
+        return;
+      }
+      if (!hasMtosCredentials) {
+        toast.error('Please provide mTOS API key and HMAC secret');
+        return;
+      }
+    }
 
     if (connectionType === 'api') {
       if (!hasApiCredentials) {
@@ -856,8 +913,9 @@ export const ERPConfigPage = () => {
         return;
       }
       if (
-        !erpCreateForm.setting_value.api_credentials?.username ||
-        !erpCreateForm.setting_value.api_credentials?.password
+        erpType !== 'mtos' &&
+        (!erpCreateForm.setting_value.api_credentials?.username ||
+          !erpCreateForm.setting_value.api_credentials?.password)
       ) {
         toast.error('Please provide both API username and password');
         return;
@@ -960,11 +1018,35 @@ export const ERPConfigPage = () => {
         }
         settingValue.server_details = serverDetails;
       }
+      if (erpCreateForm.erp_type === 'mtos') {
+        delete (settingValue as { credentials?: unknown }).credentials;
+        if (settingValue.server_details) {
+          const serverDetails = { ...settingValue.server_details } as Record<
+            string,
+            unknown
+          >;
+          delete serverDetails.port;
+          delete serverDetails.database;
+          delete serverDetails.schema;
+          delete serverDetails.pool_alias;
+          delete serverDetails.api_version;
+          settingValue.server_details =
+            serverDetails as typeof settingValue.server_details;
+        }
+        if (settingValue.api_credentials) {
+          settingValue.api_credentials = {
+            username: '',
+            password: '',
+            api_key: settingValue.api_credentials.api_key || '',
+            api_secret: settingValue.api_credentials.api_secret || '',
+          };
+        }
+      }
 
       const response = await testConnectionBeforeCreate.mutateAsync({
         erp_type: erpCreateForm.erp_type,
         setting_value: settingValue,
-        connection_type: connectionType,
+        connection_type: connectionType ?? 'api',
       });
 
       const connectionTypeLabel =
@@ -1004,6 +1086,24 @@ export const ERPConfigPage = () => {
   const handleCreateERP = async () => {
     setFormErrors({});
     try {
+      if (erpCreateForm.erp_type === 'mtos') {
+        const errors: Record<string, string> = {};
+        if (!erpCreateForm.setting_value.server_details.host?.trim()) {
+          errors.host = 'Host is required';
+        }
+        if (!erpCreateForm.setting_value.api_credentials?.api_key?.trim()) {
+          errors['api_credentials.api_key'] = 'API key is required';
+        }
+        if (!erpCreateForm.setting_value.api_credentials?.api_secret?.trim()) {
+          errors['api_credentials.api_secret'] = 'HMAC secret is required';
+        }
+        if (Object.keys(errors).length > 0) {
+          setFormErrors(errors);
+          toast.error('Please fill in all required mTOS fields');
+          return;
+        }
+      }
+
       const settingValue = { ...erpCreateForm.setting_value };
       if (erpCreateForm.erp_type !== 'sage_x3') {
         delete settingValue.company_code;
@@ -1014,6 +1114,28 @@ export const ERPConfigPage = () => {
           delete serverDetails.database;
         }
         settingValue.server_details = serverDetails;
+      }
+      if (erpCreateForm.erp_type === 'mtos') {
+        delete (settingValue as { credentials?: unknown }).credentials;
+        if (settingValue.server_details) {
+          const serverDetails = { ...settingValue.server_details } as Record<
+            string,
+            unknown
+          >;
+          delete serverDetails.port;
+          delete serverDetails.database;
+          delete serverDetails.schema;
+          delete serverDetails.pool_alias;
+          delete serverDetails.api_version;
+          settingValue.server_details =
+            serverDetails as typeof settingValue.server_details;
+        }
+        settingValue.api_credentials = {
+          username: '',
+          password: '',
+          api_key: settingValue.api_credentials?.api_key || '',
+          api_secret: settingValue.api_credentials?.api_secret || '',
+        };
       }
 
       await createERPSetting.mutateAsync({
@@ -1045,6 +1167,8 @@ export const ERPConfigPage = () => {
           api_credentials: {
             username: '',
             password: '',
+            api_key: '',
+            api_secret: '',
           },
           permissions: {
             can_read_invoices: true,
@@ -1195,9 +1319,39 @@ export const ERPConfigPage = () => {
         if (apiCreds?.password === '••••••••') {
           delete apiCreds.password;
         }
+        if (apiCreds?.api_secret === '••••••••') {
+          delete apiCreds.api_secret;
+        }
+        if (apiCreds?.hmac_secret === '••••••••') {
+          delete apiCreds.hmac_secret;
+        }
         const dbCreds = settingVal.credentials as Record<string, unknown> | undefined;
         if (dbCreds?.password === '••••••••') {
           delete dbCreds.password;
+        }
+        if (erpSetting?.erp_type === 'mtos') {
+          delete settingVal.credentials;
+          const serverDetails = settingVal.server_details;
+          if (
+            serverDetails &&
+            typeof serverDetails === 'object' &&
+            !Array.isArray(serverDetails)
+          ) {
+            const details = serverDetails as Record<string, unknown>;
+            delete details.port;
+            delete details.database;
+            delete details.schema;
+            delete details.pool_alias;
+            delete details.api_version;
+          }
+          if (apiCreds) {
+            settingVal.api_credentials = {
+              api_key: apiCreds.api_key ?? '',
+              ...(apiCreds.api_secret !== undefined
+                ? { api_secret: apiCreds.api_secret }
+                : {}),
+            };
+          }
         }
       }
 
@@ -1563,14 +1717,20 @@ export const ERPConfigPage = () => {
                                 setting_value: {
                                   server_details: {
                                     host: '',
-                                    port:
-                                      selectedERP === 'sage_300' ||
-                                      selectedERP === 'sage_x3'
-                                        ? 8124
-                                        : 5432,
-                                    protocol: 'http' as 'http' | 'https',
+                                    ...(selectedERP !== 'mtos' && {
+                                      port:
+                                        selectedERP === 'sage_300' ||
+                                        selectedERP === 'sage_x3'
+                                          ? 8124
+                                          : 5432,
+                                    }),
+                                    protocol: (selectedERP === 'mtos'
+                                      ? 'https'
+                                      : 'http') as 'http' | 'https',
                                     ssl_verify: false,
-                                    database: '',
+                                    ...(selectedERP !== 'mtos' && {
+                                      database: '',
+                                    }),
                                     ...(selectedERP === 'sage_x3' && {
                                       schema: 'SEED',
                                     }),
@@ -1591,13 +1751,16 @@ export const ERPConfigPage = () => {
                                   api_credentials: {
                                     username: '',
                                     password: '',
+                                    api_key: '',
+                                    api_secret: '',
                                   },
                                   permissions: {
                                     can_read_invoices: true,
                                     can_read_customers: true,
-                                    can_read_vendors: true,
+                                    can_read_vendors: selectedERP !== 'mtos',
                                     can_read_products: true,
-                                    can_read_tax_categories: true,
+                                    can_read_tax_categories:
+                                      selectedERP !== 'mtos',
                                   },
                                   sync_settings: {
                                     ...getDefaultSyncSettings(),
@@ -3029,13 +3192,26 @@ export const ERPConfigPage = () => {
                           {Object.entries(
                             erpSetting.setting_value.server_details
                           )
-                            .filter(
-                              ([key]) =>
-                                key !== 'database' &&
-                                key !== 'schema' &&
-                                key !== 'protocol' &&
-                                key !== 'ssl_verify'
-                            ) // Exclude database, schema, protocol, and ssl_verify (handled separately)
+                            .filter(([key]) => {
+                              if (
+                                key === 'database' ||
+                                key === 'schema' ||
+                                key === 'protocol' ||
+                                key === 'ssl_verify'
+                              ) {
+                                return false;
+                              }
+                              // mTOS is HTTPS API-only — no port/pool/db fields
+                              if (
+                                erpSetting.erp_type === 'mtos' &&
+                                (key === 'port' ||
+                                  key === 'pool_alias' ||
+                                  key === 'api_version')
+                              ) {
+                                return false;
+                              }
+                              return true;
+                            })
                             .map(([key, value]: [string, unknown]) => (
                               <div key={key} className="space-y-2">
                                 <Label
@@ -4000,8 +4176,201 @@ export const ERPConfigPage = () => {
                         </div>
                       )}
 
+                      {erpSetting.erp_type === 'mtos' && (
+                        <div className="space-y-3 p-4 border rounded-md bg-blue-50/50 border-blue-200">
+                          <div className="flex items-center justify-between">
+                            <Label className="text-sm font-semibold">
+                              mTOS API Credentials
+                            </Label>
+                            <Badge variant="outline" className="text-xs">
+                              HMAC API
+                            </Badge>
+                          </div>
+                          <Alert className="mb-3">
+                            <AlertDescription className="text-xs">
+                              Enter the API key and HMAC secret provided for
+                              your mTOS / PTOL NRS integration. Host is typically
+                              mtosptolapi.com over HTTPS.
+                            </AlertDescription>
+                          </Alert>
+                          <div className="grid grid-cols-1 gap-4">
+                            <div className="space-y-2">
+                              <Label
+                                htmlFor="edit-mtos-api-key"
+                                className="text-xs"
+                              >
+                                API Key <span className="text-red-500">*</span>
+                              </Label>
+                              <Input
+                                id="edit-mtos-api-key"
+                                type="text"
+                                value={String(
+                                  (erpEditForm.setting_value
+                                    ?.api_credentials as
+                                    | Record<string, unknown>
+                                    | undefined)?.api_key ??
+                                    (erpSetting.setting_value
+                                      ?.api_credentials as
+                                      | Record<string, unknown>
+                                      | undefined)?.api_key ??
+                                    ''
+                                )}
+                                onChange={(e) => {
+                                  const newSettingValue = {
+                                    ...(erpEditForm.setting_value || {}),
+                                  };
+                                  const existing =
+                                    newSettingValue.api_credentials &&
+                                    typeof newSettingValue.api_credentials ===
+                                      'object' &&
+                                    !Array.isArray(
+                                      newSettingValue.api_credentials
+                                    )
+                                      ? {
+                                          ...(newSettingValue.api_credentials as Record<
+                                            string,
+                                            unknown
+                                          >),
+                                        }
+                                      : {};
+                                  newSettingValue.api_credentials = {
+                                    ...existing,
+                                    api_key: e.target.value,
+                                  };
+                                  setErpEditForm({
+                                    ...erpEditForm,
+                                    setting_value: newSettingValue,
+                                  });
+                                }}
+                                placeholder="mTOS API key"
+                                autoComplete="off"
+                              />
+                            </div>
+                            <div className="space-y-2">
+                              <Label
+                                htmlFor="edit-mtos-api-secret"
+                                className="text-xs"
+                              >
+                                HMAC Secret{' '}
+                                <span className="text-red-500">*</span>
+                              </Label>
+                              <div className="relative">
+                                <Input
+                                  id="edit-mtos-api-secret"
+                                  type={
+                                    passwordVisibility['edit-mtos-api-secret']
+                                      ? 'text'
+                                      : 'password'
+                                  }
+                                  value={String(
+                                    (erpEditForm.setting_value
+                                      ?.api_credentials as
+                                      | Record<string, unknown>
+                                      | undefined)?.api_secret ??
+                                      (erpSetting.setting_value
+                                        ?.api_credentials as
+                                        | Record<string, unknown>
+                                        | undefined)?.api_secret ??
+                                      ''
+                                  )}
+                                  onChange={(e) => {
+                                    const newSettingValue = {
+                                      ...(erpEditForm.setting_value || {}),
+                                    };
+                                    const existing =
+                                      newSettingValue.api_credentials &&
+                                      typeof newSettingValue.api_credentials ===
+                                        'object' &&
+                                      !Array.isArray(
+                                        newSettingValue.api_credentials
+                                      )
+                                        ? {
+                                            ...(newSettingValue.api_credentials as Record<
+                                              string,
+                                              unknown
+                                            >),
+                                          }
+                                        : {};
+                                    newSettingValue.api_credentials = {
+                                      ...existing,
+                                      api_secret: e.target.value,
+                                    };
+                                    setErpEditForm({
+                                      ...erpEditForm,
+                                      setting_value: newSettingValue,
+                                    });
+                                  }}
+                                  placeholder="Leave masked to keep current secret"
+                                  className="pr-10"
+                                  autoComplete="new-password"
+                                />
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                                  onClick={() =>
+                                    setPasswordVisibility({
+                                      ...passwordVisibility,
+                                      'edit-mtos-api-secret':
+                                        !passwordVisibility[
+                                          'edit-mtos-api-secret'
+                                        ],
+                                    })
+                                  }
+                                >
+                                  {passwordVisibility[
+                                    'edit-mtos-api-secret'
+                                  ] ? (
+                                    <EyeOff className="h-4 w-4 text-muted-foreground" />
+                                  ) : (
+                                    <Eye className="h-4 w-4 text-muted-foreground" />
+                                  )}
+                                </Button>
+                              </div>
+                              <p className="text-xs text-muted-foreground">
+                                Leave as •••••••• to keep the existing secret.
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex justify-end pt-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                if (showEditDialog != null) {
+                                  void handleTestConnection(
+                                    showEditDialog,
+                                    'api'
+                                  );
+                                }
+                              }}
+                              disabled={
+                                testConnection.isPending ||
+                                updateERPSetting.isPending ||
+                                showEditDialog == null
+                              }
+                            >
+                              {testConnection.isPending ? (
+                                <>
+                                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                                  Testing API...
+                                </>
+                              ) : (
+                                <>
+                                  <TestTube className="w-4 h-4 mr-2" />
+                                  Test API Connection
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+
                       {(((erpSetting.erp_type !== 'sage_300' &&
-                        erpSetting.erp_type !== 'sage_x3') &&
+                        erpSetting.erp_type !== 'sage_x3' &&
+                        erpSetting.erp_type !== 'mtos') &&
                         erpSetting.setting_value.credentials) ||
                         ((erpSetting.erp_type === 'sage_300' ||
                           erpSetting.erp_type === 'sage_x3') &&
@@ -4525,7 +4894,16 @@ export const ERPConfigPage = () => {
                           </Label>
                           {Object.entries(
                             erpSetting.setting_value.permissions
-                          ).map(([key, value]: [string, unknown]) => (
+                          )
+                            .filter(([key]) =>
+                              erpSetting.erp_type === 'mtos'
+                                ? ![
+                                    'can_read_vendors',
+                                    'can_read_tax_categories',
+                                  ].includes(key)
+                                : true
+                            )
+                            .map(([key, value]: [string, unknown]) => (
                             <div
                               key={key}
                               className="flex items-center space-x-2"
@@ -5179,32 +5557,38 @@ export const ERPConfigPage = () => {
                           },
                         })
                       }
-                      placeholder="e.g., localhost or 192.168.1.100"
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="create-port">Port</Label>
-                    <Input
-                      id="create-port"
-                      type="number"
-                      value={erpCreateForm.setting_value.server_details.port}
-                      onChange={(e) =>
-                        setErpCreateForm({
-                          ...erpCreateForm,
-                          setting_value: {
-                            ...erpCreateForm.setting_value,
-                            server_details: {
-                              ...erpCreateForm.setting_value.server_details,
-                              port: parseInt(e.target.value) || 8124,
-                            },
-                          },
-                        })
+                      placeholder={
+                        erpCreateForm.erp_type === 'mtos'
+                          ? 'e.g., mtosptolapi.com'
+                          : 'e.g., localhost or 192.168.1.100'
                       }
-                      placeholder="8124"
                       autoComplete="off"
                     />
                   </div>
+                  {erpCreateForm.erp_type !== 'mtos' && (
+                    <div className="space-y-2">
+                      <Label htmlFor="create-port">Port</Label>
+                      <Input
+                        id="create-port"
+                        type="number"
+                        value={erpCreateForm.setting_value.server_details.port}
+                        onChange={(e) =>
+                          setErpCreateForm({
+                            ...erpCreateForm,
+                            setting_value: {
+                              ...erpCreateForm.setting_value,
+                              server_details: {
+                                ...erpCreateForm.setting_value.server_details,
+                                port: parseInt(e.target.value) || 8124,
+                              },
+                            },
+                          })
+                        }
+                        placeholder="8124"
+                        autoComplete="off"
+                      />
+                    </div>
+                  )}
                 </div>
                 {/* Protocol and SSL Verify */}
                 <div className="grid grid-cols-2 gap-4">
@@ -5641,9 +6025,189 @@ export const ERPConfigPage = () => {
                 </div>
               )}
 
+              {erpCreateForm.erp_type === 'mtos' && (
+                <div className="space-y-3 p-4 border rounded-md bg-blue-50/50 border-blue-200">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <Settings className="w-4 h-4" />
+                      <Label className="text-sm font-semibold">
+                        mTOS API Credentials
+                      </Label>
+                    </div>
+                    <Badge variant="outline" className="text-xs">
+                      HMAC API
+                    </Badge>
+                  </div>
+                  <Alert className="mb-3">
+                    <AlertDescription className="text-xs">
+                      Required for mTOS. Provide the API key and HMAC secret
+                      from PTOL. Use HTTPS host (e.g. mtosptolapi.com).
+                    </AlertDescription>
+                  </Alert>
+                  <div className="grid grid-cols-1 gap-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="create-mtos-api-key">
+                        API Key <span className="text-red-500">*</span>
+                      </Label>
+                      <Input
+                        id="create-mtos-api-key"
+                        value={
+                          erpCreateForm.setting_value.api_credentials
+                            ?.api_key || ''
+                        }
+                        onChange={(e) => {
+                          setErpCreateForm({
+                            ...erpCreateForm,
+                            setting_value: {
+                              ...erpCreateForm.setting_value,
+                              api_credentials: {
+                                ...erpCreateForm.setting_value.api_credentials,
+                                api_key: e.target.value,
+                              },
+                            },
+                          });
+                          if (formErrors['api_credentials.api_key']) {
+                            setFormErrors({
+                              ...formErrors,
+                              'api_credentials.api_key': '',
+                            });
+                          }
+                        }}
+                        placeholder="mTOS API key"
+                        autoComplete="off"
+                        className={
+                          formErrors['api_credentials.api_key']
+                            ? 'border-red-500'
+                            : ''
+                        }
+                      />
+                      {formErrors['api_credentials.api_key'] && (
+                        <p className="text-xs text-red-500">
+                          {formErrors['api_credentials.api_key']}
+                        </p>
+                      )}
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="create-mtos-api-secret">
+                        HMAC Secret <span className="text-red-500">*</span>
+                      </Label>
+                      <div className="relative">
+                        <Input
+                          id="create-mtos-api-secret"
+                          type={
+                            passwordVisibility['create-mtos-api-secret']
+                              ? 'text'
+                              : 'password'
+                          }
+                          value={
+                            erpCreateForm.setting_value.api_credentials
+                              ?.api_secret || ''
+                          }
+                          onChange={(e) => {
+                            setErpCreateForm({
+                              ...erpCreateForm,
+                              setting_value: {
+                                ...erpCreateForm.setting_value,
+                                api_credentials: {
+                                  ...erpCreateForm.setting_value
+                                    .api_credentials,
+                                  api_secret: e.target.value,
+                                },
+                              },
+                            });
+                            if (formErrors['api_credentials.api_secret']) {
+                              setFormErrors({
+                                ...formErrors,
+                                'api_credentials.api_secret': '',
+                              });
+                            }
+                          }}
+                          placeholder="mTOS HMAC secret"
+                          className={`pr-10 ${formErrors['api_credentials.api_secret'] ? 'border-red-500' : ''}`}
+                          autoComplete="new-password"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                          onClick={() =>
+                            setPasswordVisibility({
+                              ...passwordVisibility,
+                              'create-mtos-api-secret':
+                                !passwordVisibility['create-mtos-api-secret'],
+                            })
+                          }
+                        >
+                          {passwordVisibility['create-mtos-api-secret'] ? (
+                            <EyeOff className="h-4 w-4 text-muted-foreground" />
+                          ) : (
+                            <Eye className="h-4 w-4 text-muted-foreground" />
+                          )}
+                        </Button>
+                      </div>
+                      {formErrors['api_credentials.api_secret'] && (
+                        <p className="text-xs text-red-500">
+                          {formErrors['api_credentials.api_secret']}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex justify-end pt-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => handleTestConnectionForCreate('api')}
+                      disabled={
+                        testingConnection ||
+                        testConnectionBeforeCreate.isPending ||
+                        createERPSetting.isPending ||
+                        !erpCreateForm.setting_value.api_credentials?.api_key ||
+                        !erpCreateForm.setting_value.api_credentials
+                          ?.api_secret ||
+                        !erpCreateForm.setting_value.server_details.host
+                      }
+                    >
+                      {testingConnection ||
+                      testConnectionBeforeCreate.isPending ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                          Testing API...
+                        </>
+                      ) : (
+                        <>
+                          <TestTube className="w-4 h-4 mr-2" />
+                          Test API Connection
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                  {testResult && testResult.connectionType === 'api' && (
+                    <Alert
+                      className={
+                        testResult.success
+                          ? 'border-green-500 bg-green-50'
+                          : 'border-red-500 bg-red-50'
+                      }
+                    >
+                      <AlertDescription
+                        className={
+                          testResult.success ? 'text-green-800' : 'text-red-800'
+                        }
+                      >
+                        {testResult.message}
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                </div>
+              )}
+
               {((erpCreateForm.erp_type !== 'sage_300' &&
-                erpCreateForm.erp_type !== 'sage_x3') ||
-                createCredentialsMode === 'database') && (
+                erpCreateForm.erp_type !== 'sage_x3' &&
+                erpCreateForm.erp_type !== 'mtos') ||
+                createCredentialsMode === 'database') &&
+                erpCreateForm.erp_type !== 'mtos' && (
               <div className="space-y-3 p-4 border rounded-md bg-amber-50/50 border-amber-200">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2">
@@ -5932,8 +6496,16 @@ export const ERPConfigPage = () => {
                   <span>Permissions</span>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  {Object.entries(erpCreateForm.setting_value.permissions).map(
-                    ([key, value]) => (
+                  {Object.entries(erpCreateForm.setting_value.permissions)
+                    .filter(([key]) =>
+                      erpCreateForm.erp_type === 'mtos'
+                        ? ![
+                            'can_read_vendors',
+                            'can_read_tax_categories',
+                          ].includes(key)
+                        : true
+                    )
+                    .map(([key, value]) => (
                       <div key={key} className="flex items-center space-x-2">
                         <Switch
                           checked={value}
@@ -5956,8 +6528,7 @@ export const ERPConfigPage = () => {
                             .replace(/\b\w/g, (l) => l.toUpperCase())}
                         </Label>
                       </div>
-                    )
-                  )}
+                    ))}
                 </div>
               </div>
 
@@ -6335,12 +6906,14 @@ export const ERPConfigPage = () => {
                         api_credentials: {
                           username: '',
                           password: '',
+                          api_key: '',
+                          api_secret: '',
                         },
                         permissions: {
                           can_read_invoices: true,
                           can_read_customers: true,
-                          can_read_vendors: true,
                           can_read_products: true,
+                          can_read_vendors: true,
                           can_read_tax_categories: true,
                         },
                         sync_settings: {
@@ -6369,29 +6942,38 @@ export const ERPConfigPage = () => {
                       !String(
                         erpCreateForm.setting_value.company_code ?? ''
                       ).trim()) ||
-                    (erpCreateForm.erp_type === 'sage_300' ||
-                    erpCreateForm.erp_type === 'sage_x3'
-                      ? createCredentialsMode === 'api'
-                        ? !(
-                            erpCreateForm.setting_value.api_credentials
-                              ?.username &&
-                            erpCreateForm.setting_value.api_credentials
-                              ?.password
-                          )
+                    (erpCreateForm.erp_type === 'mtos'
+                      ? !(
+                          erpCreateForm.setting_value.api_credentials
+                            ?.api_key &&
+                          erpCreateForm.setting_value.api_credentials
+                            ?.api_secret
+                        )
+                      : erpCreateForm.erp_type === 'sage_300' ||
+                          erpCreateForm.erp_type === 'sage_x3'
+                        ? createCredentialsMode === 'api'
+                          ? !(
+                              erpCreateForm.setting_value.api_credentials
+                                ?.username &&
+                              erpCreateForm.setting_value.api_credentials
+                                ?.password
+                            )
+                          : !(
+                              erpCreateForm.setting_value.credentials
+                                ?.username &&
+                              erpCreateForm.setting_value.credentials
+                                ?.password &&
+                              (erpCreateForm.erp_type !== 'sage_x3' ||
+                                String(
+                                  erpCreateForm.setting_value.credentials
+                                    ?.database ?? ''
+                                ).trim())
+                            )
                         : !(
-                            erpCreateForm.setting_value.credentials?.username &&
                             erpCreateForm.setting_value.credentials
-                              ?.password &&
-                            (erpCreateForm.erp_type !== 'sage_x3' ||
-                              String(
-                                erpCreateForm.setting_value.credentials
-                                  ?.database ?? ''
-                              ).trim())
-                          )
-                      : !(
-                          erpCreateForm.setting_value.credentials?.username &&
-                          erpCreateForm.setting_value.credentials?.password
-                        ))
+                              ?.username &&
+                            erpCreateForm.setting_value.credentials?.password
+                          ))
                   }
                 >
                   {createERPSetting.isPending ? (

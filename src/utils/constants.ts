@@ -259,6 +259,20 @@ export const ERP_SYSTEMS = {
       multi_company: false,
     },
   },
+  mtos: {
+    name: 'mTOS',
+    description: 'PTOL mTOS–NRS API (HMAC)',
+    logo: '/logos/custom.png',
+    supported_versions: ['NRS'],
+    connection_methods: ['api'],
+    features: {
+      real_time_sync: true,
+      bulk_import: true,
+      custom_fields: false,
+      multi_currency: true,
+      multi_company: false,
+    },
+  },
   dynamics_365: {
     name: 'Microsoft Dynamics 365',
     description: 'Microsoft Dynamics 365 Business Central',

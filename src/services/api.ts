@@ -1229,29 +1229,7 @@ class ApiService {
 
   async createERPSetting(data: {
     erp_type: string;
-    setting_value: {
-      server_details: {
-        host: string;
-        port: number;
-        database: string;
-        schema?: string;
-      };
-      credentials: {
-        username: string;
-        password: string;
-      };
-      permissions: {
-        can_read_vendors: boolean;
-        can_read_invoices: boolean;
-        can_read_products: boolean;
-        can_read_customers: boolean;
-        can_read_tax_categories: boolean;
-      };
-      sync_settings: {
-        sync_frequency: number;
-      };
-      is_legacy_sqlsrv?: boolean;
-    };
+    setting_value: Record<string, unknown>;
     is_active?: boolean;
   }) {
     return this.makeRequest(API_ENDPOINTS.erp.create, {

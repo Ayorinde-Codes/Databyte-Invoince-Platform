@@ -3,6 +3,7 @@ export type ERPType =
   | 'sage_300'
   | 'sage_x3'
   | 'sage_evolution'
+  | 'mtos'
   | 'dynamics_365'
   | 'dynamics_nav'
   | 'quickbooks'
