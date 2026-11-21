@@ -1396,6 +1396,12 @@ export const ERPConfigPage = () => {
               'x-api-key': credentials['x-api-key'],
             };
           }
+        } else if (provider?.code === 'avetium') {
+          if (credentials['x-api-key']) {
+            payload.credentials = {
+              'x-api-key': credentials['x-api-key'],
+            };
+          }
         } else {
           if (credentials['x-api-key'] && credentials['x-api-secret']) {
             payload.credentials = {
@@ -1449,6 +1455,10 @@ export const ERPConfigPage = () => {
       if (provider?.code === 'cryptware') {
         credentialsToSend = {
           'participant-id': accessPointProviderForm['participant-id'],
+          'x-api-key': accessPointProviderForm['x-api-key'],
+        };
+      } else if (provider?.code === 'avetium') {
+        credentialsToSend = {
           'x-api-key': accessPointProviderForm['x-api-key'],
         };
       } else {
@@ -1533,6 +1543,12 @@ export const ERPConfigPage = () => {
               'participant-id': credentials['participant-id'] || '',
               'x-api-key': credentials['x-api-key'] || '',
               'x-api-secret': '',
+            });
+          } else if (provider?.code === 'avetium') {
+            setAccessPointProviderForm({
+              'x-api-key': credentials['x-api-key'] || '',
+              'x-api-secret': '',
+              'participant-id': '',
             });
           } else {
             setAccessPointProviderForm({
@@ -2114,7 +2130,7 @@ export const ERPConfigPage = () => {
               <CardHeader>
                 <CardTitle>Access Point Providers</CardTitle>
                 <CardDescription>
-                  Manage your Access Point Provider credentials (Hoptool, Flick,
+                  Manage your Access Point Provider credentials (Hoptool, Avetium, Flick,
                   etc.) for NRS integration
                 </CardDescription>
               </CardHeader>
@@ -2874,6 +2890,7 @@ export const ERPConfigPage = () => {
                     p.id === showAccessPointProviderDialog
                 ) as AccessPointProvider | undefined;
                 const isCryptware = provider?.code === 'cryptware';
+                const isAvetium = provider?.code === 'avetium';
 
                 return (
                   <>
@@ -2951,7 +2968,7 @@ export const ERPConfigPage = () => {
                       </>
                     ) : (
                       <>
-                        {/* Hoptool: API Key */}
+                        {/* Hoptool / Avetium: API Key */}
                         <div className="space-y-2">
                           <Label htmlFor="x-api-key">API Key *</Label>
                           <div className="relative">
@@ -2984,38 +3001,42 @@ export const ERPConfigPage = () => {
                           </div>
                         </div>
 
-                        {/* Hoptool: API Secret */}
-                        <div className="space-y-2">
-                          <Label htmlFor="x-api-secret">API Secret *</Label>
-                          <div className="relative">
-                            <Input
-                              id="x-api-secret"
-                              type={showApiSecret ? 'text' : 'password'}
-                              value={accessPointProviderForm['x-api-secret']}
-                              onChange={(e) =>
-                                setAccessPointProviderForm({
-                                  ...accessPointProviderForm,
-                                  'x-api-secret': e.target.value,
-                                })
-                              }
-                              placeholder="Enter your API Secret"
-                              className="pr-10"
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                              onClick={() => setShowApiSecret(!showApiSecret)}
-                            >
-                              {showApiSecret ? (
-                                <EyeOff className="h-4 w-4 text-muted-foreground" />
-                              ) : (
-                                <Eye className="h-4 w-4 text-muted-foreground" />
-                              )}
-                            </Button>
+                        {/* Hoptool only: API Secret */}
+                        {!isAvetium && (
+                          <div className="space-y-2">
+                            <Label htmlFor="x-api-secret">API Secret *</Label>
+                            <div className="relative">
+                              <Input
+                                id="x-api-secret"
+                                type={showApiSecret ? 'text' : 'password'}
+                                value={accessPointProviderForm['x-api-secret']}
+                                onChange={(e) =>
+                                  setAccessPointProviderForm({
+                                    ...accessPointProviderForm,
+                                    'x-api-secret': e.target.value,
+                                  })
+                                }
+                                placeholder="Enter your API Secret"
+                                className="pr-10"
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                                onClick={() =>
+                                  setShowApiSecret(!showApiSecret)
+                                }
+                              >
+                                {showApiSecret ? (
+                                  <EyeOff className="h-4 w-4 text-muted-foreground" />
+                                ) : (
+                                  <Eye className="h-4 w-4 text-muted-foreground" />
+                                )}
+                              </Button>
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </>
                     )}
                   </>
@@ -3084,6 +3105,7 @@ export const ERPConfigPage = () => {
                         p.id === showAccessPointProviderDialog
                     ) as AccessPointProvider | undefined;
                     const isCryptware = provider?.code === 'cryptware';
+                    const isAvetium = provider?.code === 'avetium';
 
                     if (
                       activateProvider.isPending ||
@@ -3097,12 +3119,14 @@ export const ERPConfigPage = () => {
                         !accessPointProviderForm['participant-id'] ||
                         !accessPointProviderForm['x-api-key']
                       );
-                    } else {
-                      return (
-                        !accessPointProviderForm['x-api-key'] ||
-                        !accessPointProviderForm['x-api-secret']
-                      );
                     }
+                    if (isAvetium) {
+                      return !accessPointProviderForm['x-api-key'];
+                    }
+                    return (
+                      !accessPointProviderForm['x-api-key'] ||
+                      !accessPointProviderForm['x-api-secret']
+                    );
                   })()}
                 >
                   {activateProvider.isPending || updateCredentials.isPending ? (
