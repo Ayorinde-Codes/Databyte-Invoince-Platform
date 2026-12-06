@@ -1,5 +1,6 @@
 import { API_CONFIG, API_ENDPOINTS } from '../utils/constants';
 import { getLocalStorage, removeLocalStorage } from '../utils/helpers';
+import { withRecaptcha } from '../utils/recaptcha';
 import { AUTH_CONFIG } from '../utils/constants';
 import { AuthApiResponse } from '../types/auth';
 import { DashboardApiResponse } from '../types/dashboard';
@@ -232,7 +233,7 @@ class ApiService {
   async login(credentials: { email: string; password: string }): Promise<AuthApiResponse> {
     return this.makeRequest<AuthApiResponse['data']>(API_ENDPOINTS.auth.login, {
       method: 'POST',
-      body: credentials,
+      body: await withRecaptcha('login', credentials),
       requiresAuth: false,
     }) as Promise<AuthApiResponse>;
   }
@@ -271,7 +272,7 @@ class ApiService {
   }): Promise<AuthApiResponse> {
     return this.makeRequest<AuthApiResponse['data']>(API_ENDPOINTS.auth.register, {
       method: 'POST',
-      body: userData,
+      body: await withRecaptcha('register', userData),
       requiresAuth: false,
     }) as Promise<AuthApiResponse>;
   }
@@ -281,7 +282,7 @@ class ApiService {
       API_ENDPOINTS.auth.forgotPassword,
       {
         method: 'POST',
-        body: data,
+        body: await withRecaptcha('forgot_password', data),
         requiresAuth: false,
       }
     );
